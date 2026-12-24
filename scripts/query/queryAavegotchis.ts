@@ -1,4 +1,5 @@
 import { request } from "graphql-request";
+import { isError, JsonRpcProvider } from "ethers-v6";
 import { HardhatRuntimeEnvironment } from "hardhat/types";
 import {
   GotchisOwned,
@@ -407,6 +408,16 @@ export async function queryAavegotchis(ids: string[]) {
   return res;
 }
 
+async function resolveENSName(name: string, provider: JsonRpcProvider) {
+  try {
+    return await provider.resolveName(name);
+  } catch (error) {
+    //the Universal Resolver reverts for names that don't resolve
+    if (isError(error, "CALL_EXCEPTION")) return null;
+    throw error;
+  }
+}
+
 async function resolveAddresses(
   addresses: string[],
   hre: HardhatRuntimeEnvironment
@@ -414,14 +425,15 @@ async function resolveAddresses(
   //first batch into 1000 addresses each
   let finalAddresses: string[] = [];
 
-  let ethSigner = new hre.ethers.providers.JsonRpcProvider(
-    process.env.MAINNET_URL
-  );
+  //ethers v6 resolves names through the ENS Universal Resolver (required for ENSv2)
+  const ensProvider = new JsonRpcProvider(process.env.MAINNET_URL, "mainnet", {
+    staticNetwork: true,
+  });
 
   for (let index = 0; index < addresses.length; index++) {
     let address = addresses[index];
     if (address.includes(".eth")) {
-      const resolved = await ethSigner.resolveName(address);
+      const resolved = await resolveENSName(address, ensProvider);
       address = resolved ? resolved : address;
     }
 
